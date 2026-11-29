@@ -73,6 +73,7 @@ local function HookEllesmereReanchor()
 	end
 	reanchorHooked = true
 	hooksecurefunc(mod, "CollectAndReanchor", function()
+		ns.MarkLayoutDirty()
 		ns.RequestRefresh(false)
 	end)
 end
@@ -84,6 +85,7 @@ local function HookPlaceholderShow(icon)
 	hookedViewers[icon] = true
 	if icon.HookScript then
 		icon:HookScript("OnShow", function()
+			ns.MarkLayoutDirty()
 			ns.RequestRefresh(false)
 		end)
 	end
@@ -96,9 +98,11 @@ local function HookViewerOnShow(viewer)
 	hookedViewers[viewer] = true
 	if viewer.HookScript then
 		viewer:HookScript("OnShow", function()
+			ns.MarkLayoutDirty()
 			ns.RequestRefresh(true)
 		end)
 		viewer:HookScript("OnHide", function()
+			ns.MarkLayoutDirty()
 			ns.RequestRefresh(true)
 		end)
 	end
@@ -401,20 +405,31 @@ function ns.HookTargets()
 		rescanTicker = nil
 	end
 
-	local attempts = 0
-	rescanTicker = C_Timer.NewTicker(1, function(ticker)
-		attempts = attempts + 1
-		TryHookAllViewers()
-		ns.RequestRefresh(true)
+	local function ViewersReady()
 		local mod = GetEcmeModule()
-		local ready = _G.EssentialCooldownViewer
+		return _G.EssentialCooldownViewer
 			or _G.UtilityCooldownViewer
 			or _G.BuffIconCooldownViewer
 			or _G.BuffBarCooldownViewer
 			or (mod and mod.cdmBarIcons)
+	end
+
+	local db = ns.db
+	local wantCdm = not db or db.showCdmSpellBars ~= false or db.showCdmBuffBars ~= false
+	if not wantCdm or ViewersReady() then
+		return
+	end
+
+	local attempts = 0
+	rescanTicker = C_Timer.NewTicker(1, function(ticker)
+		attempts = attempts + 1
+		TryHookAllViewers()
+		local ready = ViewersReady()
 		if ready or attempts >= 20 then
 			ticker:Cancel()
 			rescanTicker = nil
+			ns.MarkLayoutDirty()
+			ns.RequestRefresh(true)
 		end
 	end)
 end

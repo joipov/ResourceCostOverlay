@@ -1379,7 +1379,9 @@ function ns.RefreshAll()
 		return
 	end
 
-	if ns.CollectTargets then
+	-- Walking CDM viewers and up to 180 action buttons is for new frames, not
+	-- for aura or cost text. layoutDirty is set on structural events.
+	if layoutDirty and ns.CollectTargets then
 		ns.CollectTargets()
 	end
 
@@ -1575,6 +1577,7 @@ function ns.SetEnabled(enabled)
 		return
 	end
 	db.enabled = enabled and true or false
+	ns.MarkLayoutDirty()
 	ns.RequestRefresh(true)
 end
 

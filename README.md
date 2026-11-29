@@ -26,7 +26,9 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 | `/rco toggle` | Enable or disable the overlay |
 | `/rco debug` | Print target discovery |
 | `/rco mouse` | Print the spell under the cursor, with its rank, costs, and macro details when it cannot resolve |
+| `/rco probe` | Same as `/rco mouse` |
 | `/rco spell` | Print the last spell tooltip that was read |
+| `/rco reset` | Restore settings to defaults |
 | `/rco help` | List commands |
 
 ## Files

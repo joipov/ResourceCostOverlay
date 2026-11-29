@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.5
+
+Aura refreshes no longer walk every action button, and settings can be reset.
+
+### Changed
+
+- Overlay text still updates on buffs. The Cooldown Manager and action-bar button list is rebuilt only when bars appear, hide, or change layout.
+- The login rescan stops as soon as a Cooldown Manager viewer is present, instead of refreshing every second for up to 20 seconds.
+- Re-checked EllesmereUI 9.9.6 host fields (`cdmBarIcons`, `CollectAndReanchor`, `EABButton*`, `ERB_PrimaryBar`). No field change.
+
+### Added
+
+- **Reset settings** in the panel and `/rco reset`. `/rco help` lists `probe` and `reset`.
+
 ## 1.5.4
 
 Settings can be copied as a string and pasted on another character or computer.

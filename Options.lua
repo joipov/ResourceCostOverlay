@@ -35,6 +35,8 @@ function _G.ResourceCostOverlay_OnAddonCompartmentLeave()
 	end
 end
 
+local optionSettings = {}
+
 local function OnChanged()
 	if ns.ApplySettings then
 		ns.ApplySettings()
@@ -52,6 +54,7 @@ local function AddCheckbox(category, varName, key, label, defaultValue, tooltip,
 		defaultValue
 	)
 	setting:SetValueChangedCallback(onChanged or OnChanged)
+	optionSettings[key] = setting
 	local checkbox = Settings.CreateCheckbox(category, setting, tooltip)
 	return checkbox, setting
 end
@@ -81,6 +84,7 @@ local function AddSlider(category, varName, key, label, defaultValue, minV, maxV
 		end
 		OnChanged()
 	end)
+	optionSettings[key] = setting
 	local opts = Settings.CreateSliderOptions(minV, maxV, step)
 	if MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label and formatFn then
 		opts:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, formatFn)
@@ -100,6 +104,7 @@ local function AddDropdown(category, varName, key, label, defaultValue, getOptio
 		defaultValue
 	)
 	setting:SetValueChangedCallback(OnChanged)
+	optionSettings[key] = setting
 	local dropdown = Settings.CreateDropdown(category, setting, getOptions, tooltip)
 	return dropdown, setting
 end
@@ -181,6 +186,7 @@ function ns.InitOptions()
 	local category = Settings.RegisterVerticalLayoutCategory("Spell Resources")
 	ns.settingsCategory = category
 	local defaults = ns.defaults or {}
+	wipe(optionSettings)
 
 	local percentTip = "Percent of your maximum. Off shows the cost itself."
 
@@ -472,9 +478,36 @@ function ns.InitOptions()
 		end
 	)
 
+	local layout = SettingsPanel:GetLayout(category)
+	layout:AddInitializer(CreateSettingsButtonInitializer(
+		"Reset settings",
+		"Reset",
+		function()
+			ns.ResetAllSettings()
+		end,
+		"Restore Spell Resources settings to their defaults.",
+		true
+	))
+
 	ns.AddProfileShareButtons(category)
 
 	Settings.RegisterAddOnCategory(category)
+
+	function ns.ResetAllSettings()
+		local db = ns.db
+		local defs = ns.defaults
+		if not db or not defs then
+			return
+		end
+		for key, setting in pairs(optionSettings) do
+			local value = defs[key]
+			if value ~= nil and setting:GetValue() ~= value then
+				setting:SetValue(value)
+			end
+		end
+		SetTextColor(defs.colorR, defs.colorG, defs.colorB)
+		ns.Print("Settings reset.")
+	end
 end
 
 _G.SLASH_RCO1 = "/rco"
@@ -676,8 +709,15 @@ _G.SlashCmdList.RCO = function(msg)
 		end
 		return
 	end
+	if msg == "reset" then
+		ns.InitOptions()
+		if ns.ResetAllSettings then
+			ns.ResetAllSettings()
+		end
+		return
+	end
 	if msg == "help" then
-		ns.Print("/rco: settings, bars, percent [mana, rage, energy, focus], minimap, toggle, debug, mouse, spell")
+		ns.Print("/rco: settings, bars, percent [mana, rage, energy, focus], minimap, toggle, debug, mouse, probe, spell, reset")
 		return
 	end
 	ns.OpenSettings()
