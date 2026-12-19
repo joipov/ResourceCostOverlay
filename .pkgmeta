@@ -12,6 +12,7 @@ ignore:
   - tests
   - CODE_AUDIT*.md
   - package.ps1
+  - AGENTS.md
 
 manual-changelog: CHANGELOG.md
 

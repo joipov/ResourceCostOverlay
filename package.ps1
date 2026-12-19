@@ -20,6 +20,7 @@ $skipNames = @{
 	"tests" = $true
 
 	"package.ps1" = $true
+	"AGENTS.md" = $true
 }
 
 Add-Type -AssemblyName System.IO.Compression
