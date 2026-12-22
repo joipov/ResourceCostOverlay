@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.6
+
+Cost text is only redrawn when it changes.
+
+### Changed
+
+- A buff or aura change no longer clears and rewrites every number. Only labels with a new text or color are touched.
+- Action-bar buttons are looked up once per refresh instead of twice after a layout change.
+- The addon stops listening for aura, action-bar, and spell events while it is turned off.
+- Checked the Cooldown Manager and action-bar fields this addon reads against EllesmereUI 10.2.3. No field change.
+
+### Removed
+
+- Internal helpers that nothing called.
+
 ## 1.5.5
 
 Aura refreshes no longer walk every action button, and settings can be reset.

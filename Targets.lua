@@ -327,7 +327,8 @@ local function CollectActionButtons(out, seen)
 		local button = _G["EABButton" .. slot]
 		if IsFrame(button) then
 			HookActionButton(button)
-			AddTarget(out, seen, button, "action", ns.ResolveActionSpellID(button))
+			-- RefreshAll resolves the spell, so it is not looked up here.
+			AddTarget(out, seen, button, "action")
 		end
 	end
 
@@ -339,7 +340,7 @@ local function CollectActionButtons(out, seen)
 				local button = _G[prefix .. i]
 				if IsFrame(button) then
 					HookActionButton(button)
-					AddTarget(out, seen, button, "action", ns.ResolveActionSpellID(button))
+					AddTarget(out, seen, button, "action")
 				end
 			end
 		end

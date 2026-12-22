@@ -18,15 +18,6 @@ local SCHOOLS = {
 	arcane = 7,
 }
 
-local SCHOOL_NAMES = {
-	[2] = "holy",
-	[3] = "fire",
-	[4] = "nature",
-	[5] = "frost",
-	[6] = "shadow",
-	[7] = "arcane",
-}
-
 local UNIT_AFTER = {
 	"^%%",
 	"^%.%d",
@@ -318,5 +309,3 @@ function ns.SpellCoefficients(lines, cast, _spellName, stats)
 		secret = #notes > 0,
 	}
 end
-
-ns.COEFFICIENT_SCHOOLS = SCHOOL_NAMES

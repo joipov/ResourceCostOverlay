@@ -1,8 +1,8 @@
 -- Unit tests for the pure parts of Spell Resources.
 --   luajit tests/run.lua
 --   lua5.1 tests/run.lua
--- Files that create frames (Core.lua, Targets.lua, Options.lua,
--- MinimapButton.lua, Tooltip.lua) are not loaded. Database.lua,
+-- Core.lua is run against stand-in frames. Targets.lua, Options.lua,
+-- MinimapButton.lua, and Tooltip.lua are not loaded. Database.lua,
 -- SpellText.lua, Efficiency.lua, and Coefficients.lua are plain Lua.
 
 local root = (arg and arg[0] or "tests/run.lua"):match("^(.*)[/\\]tests[/\\]") or "."
@@ -403,6 +403,112 @@ end)
 test("profile import rejects another addon", function()
 	ns.db = ns.LoadDB(nil)
 	eq(ns.ImportProfile("!JPV:GearStats!{offsetX=8}"), nil, "other")
+end)
+
+-- A stand-in for any client frame, texture, or font string. It counts calls,
+-- and keeps scripts, alpha, shown state, and text.
+local function MockFrame()
+	local f = { calls = {}, scripts = {}, events = {}, shown = true, alpha = 1 }
+	local own = {
+		SetScript = function(self, name, fn) self.scripts[name] = fn end,
+		GetScript = function(self, name) return self.scripts[name] end,
+		SetAlpha = function(self, value) self.alpha = value end,
+		Show = function(self) self.shown = true end,
+		Hide = function(self) self.shown = false end,
+		SetText = function(self, value) self.text = value end,
+		RegisterEvent = function(self, event) self.events[event] = true end,
+		RegisterUnitEvent = function(self, event) self.events[event] = true end,
+		UnregisterEvent = function(self, event) self.events[event] = nil end,
+		GetFrameLevel = function() return 1 end,
+		IsMoving = function() return false end,
+		HasFocus = function() return false end,
+	}
+	return setmetatable(f, { __index = function(_, key)
+		if type(key) ~= "string" or not key:match("^%u") then
+			return nil
+		end
+		return function(self, ...)
+			self.calls[key] = (self.calls[key] or 0) + 1
+			if own[key] then
+				return own[key](self, ...)
+			end
+			if key:match("^Create") then
+				return MockFrame()
+			end
+			return nil
+		end
+	end })
+end
+
+test("a refresh only touches labels that changed", function()
+	local costs = { [11] = 50, [22] = 80 }
+	local driver
+	_G.issecretvalue = function() return false end
+	_G.canaccessvalue = function() return true end
+	_G.issecrettable = function() return false end
+	_G.canaccesstable = function() return true end
+	_G.wipe = function(t)
+		for key in pairs(t) do
+			t[key] = nil
+		end
+	end
+	_G.CreateFrame = function()
+		local f = MockFrame()
+		driver = driver or f
+		return f
+	end
+	_G.C_Spell = { GetSpellPowerCost = function(id)
+		return { { type = 0, cost = costs[id] or 0 } }
+	end }
+	local core = setmetatable({}, { __index = ns })
+	core.db = ns.LoadDB(nil)
+	core.db.percentMana = false
+	local chunk = assert(loadfile(root .. "/Core.lua"))
+	chunk("ResourceCostOverlay", core)
+
+	local a, b = MockFrame(), MockFrame()
+	local labelA, labelB = core.EnsureOverlay(a), core.EnsureOverlay(b)
+	local both = {
+		{ button = a, kind = "cdm", spellID = 11 },
+		{ button = b, kind = "cdm", spellID = 22 },
+	}
+	core.SetTrackedButtons(both)
+	core.RefreshAll()
+	eq(labelA.text, "50", "first label")
+	eq(labelB.text, "80", "second label")
+	eq(labelA.shown, true, "shown")
+
+	local before = labelA.calls.SetText
+	costs[22] = 40
+	core.RefreshAll()
+	eq(labelA.calls.SetText, before, "unchanged label is left alone")
+	eq(labelB.text, "40", "changed label updates")
+
+	core.SetTrackedButtons({ both[1] })
+	core.RefreshAll()
+	eq(labelB.shown, false, "untracked label is hidden")
+	eq(labelA.shown, true, "tracked label stays")
+
+	core.SetTrackedButtons(both)
+	core.RefreshAll()
+	eq(labelB.shown, true, "label comes back")
+	eq(labelB.text, "40", "with its text")
+
+	core.SetEnabled(false)
+	eq(labelA.shown, false, "disabled hides labels")
+	eq(driver.events.UNIT_AURA, nil, "no aura events while disabled")
+	eq(driver.events.PLAYER_LOGIN, true, "login event stays")
+	core.SetEnabled(true)
+	eq(driver.events.UNIT_AURA, true, "aura events return")
+	eq(labelA.shown, true, "labels return")
+
+	-- The settings checkbox writes the db and calls ApplySettings.
+	core.db.enabled = false
+	core.ApplySettings()
+	eq(driver.events.UNIT_AURA, nil, "checkbox off drops events")
+	core.db.enabled = true
+	core.ApplySettings()
+	eq(driver.events.UNIT_AURA, true, "checkbox on restores events")
 end)
 
 if failed > 0 then

@@ -49,6 +49,7 @@ local driver = CreateFrame("Frame")
 local overlays = {} -- [button] = FontString
 local overlaySpellIDs = {} -- [button] = spellID last shown
 local trackedButtons = {}
+local painted = {} -- [button] = true when the current refresh gave it text
 local cooldownSpellCache = {} -- [cooldownID] = spellID
 local refreshSerial = 0
 local refreshQueued = false
@@ -59,18 +60,6 @@ local function Print(msg)
 end
 
 ns.Print = Print
-
-function ns.Debug(...)
-	if not (ns.db and ns.db.debug) then
-		return
-	end
-	local count = select("#", ...)
-	local parts = {}
-	for i = 1, count do
-		parts[i] = tostring(select(i, ...))
-	end
-	Print(table.concat(parts, " "))
-end
 
 -- Login line. Name and version come from the TOC, so they never drift.
 function ns.Welcome()
@@ -796,11 +785,14 @@ local function ApplyTextStyle(fs, powerType)
 		fs.fontKey = fontKey
 	end
 
+	local r, g, b = db.colorR or 1, db.colorG or 1, db.colorB or 1
 	if db.tintByResource and powerType and POWER_TINT[powerType] then
 		local c = POWER_TINT[powerType]
-		fs:SetTextColor(c[1], c[2], c[3], 1)
-	else
-		fs:SetTextColor(db.colorR or 1, db.colorG or 1, db.colorB or 1, 1)
+		r, g, b = c[1], c[2], c[3]
+	end
+	if fs.colorR ~= r or fs.colorG ~= g or fs.colorB ~= b then
+		fs:SetTextColor(r, g, b, 1)
+		fs.colorR, fs.colorG, fs.colorB = r, g, b
 	end
 end
 
@@ -845,18 +837,26 @@ function ns.EnsureOverlay(button)
 	return fs
 end
 
-function ns.HideOverlay(button)
-	local fs = overlays[button]
-	if fs then
+-- `shownText` is the text on screen, nil while hidden. It lets a refresh leave
+-- an unchanged label alone.
+local function ClearText(fs)
+	if fs.shownText ~= nil then
+		fs.shownText = nil
 		fs:SetText("")
 		fs:Hide()
 	end
 end
 
+function ns.HideOverlay(button)
+	local fs = overlays[button]
+	if fs then
+		ClearText(fs)
+	end
+end
+
 function ns.ClearAllOverlays()
 	for _, fs in pairs(overlays) do
-		fs:SetText("")
-		fs:Hide()
+		ClearText(fs)
 	end
 end
 
@@ -1343,8 +1343,14 @@ function ns.ShowOverlayText(button, text, powerType)
 		LayoutOverlay(fs)
 	end
 	ApplyTextStyle(fs, powerType)
-	fs:SetText(text)
-	fs:Show()
+	if fs.shownText ~= text then
+		fs:SetText(text)
+		if fs.shownText == nil then
+			fs:Show()
+		end
+		fs.shownText = text
+	end
+	painted[button] = true
 end
 
 function ns.UpdateButtonOverlay(button, spellID, exact)
@@ -1385,7 +1391,7 @@ function ns.RefreshAll()
 		ns.CollectTargets()
 	end
 
-	ns.ClearAllOverlays()
+	wipe(painted)
 
 	for i = 1, #trackedButtons do
 		local entry = trackedButtons[i]
@@ -1424,6 +1430,14 @@ function ns.RefreshAll()
 					end
 				end
 			end
+		end
+	end
+
+	-- Whatever this pass gave no text is stale: an untracked button, or a
+	-- spell without a cost.
+	for button, fs in pairs(overlays) do
+		if not painted[button] then
+			ClearText(fs)
 		end
 	end
 
@@ -1485,6 +1499,47 @@ local function Prepare()
 	ns.RequestRefresh(true)
 end
 
+-- Only needed while the addon is on. { event, unit } pairs are unit events.
+local REFRESH_EVENTS = {
+	"SPELLS_CHANGED",
+	"ACTIONBAR_SLOT_CHANGED",
+	"ACTIONBAR_PAGE_CHANGED",
+	"UPDATE_BONUS_ACTIONBAR",
+	"UPDATE_SHAPESHIFT_FORM",
+	"PLAYER_EQUIPMENT_CHANGED",
+	"PLAYER_SPECIALIZATION_CHANGED",
+	"TRAIT_CONFIG_UPDATED",
+	{ "UNIT_AURA", "player" },
+	{ "UNIT_MAXPOWER", "player" },
+}
+
+local eventsOn = false
+
+local function UpdateEvents()
+	local db = DB()
+	local active = db and db.enabled and true or false
+	if active == eventsOn then
+		return
+	end
+	eventsOn = active
+	if active then
+		-- Spells and costs may have changed while the events were off.
+		ns.InvalidateKnownRanks()
+	end
+	for i = 1, #REFRESH_EVENTS do
+		local entry = REFRESH_EVENTS[i]
+		local isUnit = type(entry) == "table"
+		local event = isUnit and entry[1] or entry
+		if not active then
+			driver:UnregisterEvent(event)
+		elseif isUnit and driver.RegisterUnitEvent then
+			driver:RegisterUnitEvent(event, entry[2])
+		else
+			driver:RegisterEvent(event)
+		end
+	end
+end
+
 local handlers = {}
 
 function handlers.ADDON_LOADED(name)
@@ -1494,6 +1549,7 @@ function handlers.ADDON_LOADED(name)
 	ns.db = ns.LoadDB(_G.ResourceCostOverlayDB)
 	_G.ResourceCostOverlayDB = ns.db
 	driver:UnregisterEvent("ADDON_LOADED")
+	UpdateEvents()
 end
 
 function handlers.PLAYER_LOGIN()
@@ -1548,21 +1604,6 @@ handlers.PLAYER_EQUIPMENT_CHANGED = RefreshSoon
 driver:RegisterEvent("ADDON_LOADED")
 driver:RegisterEvent("PLAYER_LOGIN")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
-driver:RegisterEvent("SPELLS_CHANGED")
-driver:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
-driver:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
-driver:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
-driver:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-driver:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-if driver.RegisterUnitEvent then
-	driver:RegisterUnitEvent("UNIT_AURA", "player")
-	driver:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-else
-	driver:RegisterEvent("UNIT_AURA")
-	driver:RegisterEvent("UNIT_MAXPOWER")
-end
-driver:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-driver:RegisterEvent("TRAIT_CONFIG_UPDATED")
 
 driver:SetScript("OnEvent", function(_, event, arg1)
 	local handler = handlers[event]
@@ -1577,11 +1618,14 @@ function ns.SetEnabled(enabled)
 		return
 	end
 	db.enabled = enabled and true or false
+	UpdateEvents()
 	ns.MarkLayoutDirty()
 	ns.RequestRefresh(true)
 end
 
+-- Every settings row lands here, the enable checkbox included.
 function ns.ApplySettings()
+	UpdateEvents()
 	cachedFontPath, cachedFontFlags = nil, nil
 	ns.MarkLayoutDirty()
 	ns.RequestRefresh(true)

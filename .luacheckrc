@@ -20,6 +20,7 @@ globals = {
 	"ResourceCostOverlay_OnAddonCompartmentLeave",
 	"SLASH_RCO1",
 	"SLASH_RCO2",
+	"StaticPopupDialogs",
 	SlashCmdList = { fields = { "RCO" } },
 }
 
@@ -46,7 +47,6 @@ read_globals = {
 	"GetMacroBody",
 	"GetMacroInfo",
 	"GetMacroSpell",
-	"GetMouseFocus",
 	"GetMouseFoci",
 	"GetSpellPowerCost",
 	"GameTooltip",
@@ -76,4 +76,10 @@ read_globals = {
 	"TooltipDataProcessor",
 	"ItemRefTooltip",
 	"wipe",
+
+	"OKAY",
+	"CANCEL",
+	"ChatFontNormal",
+	"ReloadUI",
+	"StaticPopup_Show",
 }

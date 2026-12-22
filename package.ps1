@@ -18,7 +18,6 @@ if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force 
 $skipNames = @{
 	"assets" = $true
 	"tests" = $true
-
 	"package.ps1" = $true
 	"AGENTS.md" = $true
 }

@@ -48,12 +48,10 @@
     "GetMacroBody",
     "GetMacroInfo",
     "GetMacroSpell",
-    "GetMouseFocus",
     "GetMouseFoci",
     "IsShiftKeyDown",
     "UnitClass",
     "GetSpellPowerCost",
-    "GetTime",
     "GameTooltip",
     "hooksecurefunc",
     "IsPlayerSpell",
@@ -78,7 +76,13 @@
     "GetSpellBaseCooldown",
     "TooltipDataProcessor",
     "ItemRefTooltip",
-    "wipe"
+    "wipe",
+    "OKAY",
+    "CANCEL",
+    "ChatFontNormal",
+    "ReloadUI",
+    "StaticPopup_Show",
+    "StaticPopupDialogs"
   ],
   "diagnostics.severity": {
     "undefined-global": "Error",
