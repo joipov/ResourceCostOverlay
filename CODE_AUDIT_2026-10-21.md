@@ -68,6 +68,6 @@ This note is for development. It is not shipped in the addon zip.
 - Settings rows keep the direct `Settings.CreateCheckbox` form. The
   "secure delegate" claim from TweaksForever was not confirmed; current
   Forever addons (NodeSight, LFG Forever) use the direct form and their
-  settings search works. See STYLE.md.
+  settings search works.
 - Coefficients stay text-estimated and marked `~`. The compared addon's
   spell-ID coefficient table was not used and is not Forever-verified.
