@@ -50,25 +50,81 @@ local function Trim(text)
 	return (text:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function DecodeTable(payload)
-	payload = Trim(payload)
-	if payload:sub(1, 1) ~= "{" then
-		return nil
-	end
-	local chunk, err
-	if setfenv then
-		chunk, err = (loadstring or load)("return " .. payload)
-		if chunk then
-			setfenv(chunk, {})
+local function DecodeString(text, pos)
+	local parts = {}
+	while true do
+		local run, stop = text:match('^([^"\\]*)()', pos)
+		parts[#parts + 1] = run
+		local char = text:sub(stop, stop)
+		if char == '"' then
+			return table.concat(parts), stop + 1
+		elseif char ~= "\\" then
+			return nil
 		end
-	else
-		chunk, err = load("return " .. payload, "profile", "t", {})
+		-- %q writes a backslash before a quote, backslash, or newline, \r for a
+		-- carriage return, and a decimal code for a zero byte.
+		local code, after = text:match("^(%d%d?%d?)()", stop + 1)
+		if code then
+			if tonumber(code) > 255 then
+				return nil
+			end
+			parts[#parts + 1] = string.char(tonumber(code))
+			pos = after
+		else
+			local escaped = text:sub(stop + 1, stop + 1)
+			parts[#parts + 1] = escaped == "r" and "\r" or escaped
+			pos = stop + 2
+		end
 	end
-	if not chunk then
-		return nil, err
+end
+
+-- Reads only what Encode writes. Returns the value and the position after it,
+-- or nil. Not loadstring: a pasted string must never run as code.
+local function DecodeValue(text, pos)
+	local char = text:sub(pos, pos)
+	if char == '"' then
+		return DecodeString(text, pos + 1)
+	elseif char ~= "{" then
+		if text:find("^true", pos) then
+			return true, pos + 4
+		elseif text:find("^false", pos) then
+			return false, pos + 5
+		end
+		-- The leading digit keeps nan and inf out.
+		local number, after = text:match("^(%-?%d[%w%.%+%-]*)()", pos)
+		return tonumber(number or ""), after
 	end
-	local ok, result = pcall(chunk)
-	if not ok or type(result) ~= "table" then
+
+	local result = {}
+	pos = pos + 1
+	if text:sub(pos, pos) == "}" then
+		return result, pos + 1
+	end
+	while text:sub(pos, pos) == "[" do
+		local key, value
+		key, pos = DecodeValue(text, pos + 1)
+		if key == nil or text:sub(pos, pos + 1) ~= "]=" then
+			return nil
+		end
+		value, pos = DecodeValue(text, pos + 2)
+		if value == nil then
+			return nil
+		end
+		result[key] = value
+		local separator = text:sub(pos, pos)
+		pos = pos + 1
+		if separator == "}" then
+			return result, pos
+		elseif separator ~= "," then
+			return nil
+		end
+	end
+	return nil
+end
+
+local function DecodeTable(payload)
+	local result, after = DecodeValue(payload, 1)
+	if type(result) ~= "table" or after <= #payload then
 		return nil
 	end
 	return result

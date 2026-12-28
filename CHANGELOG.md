@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.8
+
+Older spell ranks show the right cost, and profile strings are read as data.
+
+### Fixed
+
+- Importing a profile string only reads data now. Before, a pasted string ran as Lua code.
+- Icons of an older rank keep the color of their power type.
+- A cost per second is no longer read as a flat cost.
+
+### Changed
+
+- Spells without a cost are remembered and empty action slots are skipped, so a refresh reads fewer tooltips.
+
 ## 1.5.7
 
 Maintenance release. Nothing changes in play.

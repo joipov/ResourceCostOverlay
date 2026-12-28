@@ -132,7 +132,6 @@ end
 --- Spellbook name -> the rank the player has trained. Cooldown Manager icons
 --- often store rank 1, and this map upgrades those. An action button keeps
 --- the rank placed on it.
-local knownByName = {}
 local knownMaxRankByName = {}
 local knownRankByName = {}
 local knownMaxRankByLowerName = {}
@@ -239,7 +238,6 @@ local function AddKnownRank(spellID)
 end
 
 local function RebuildKnownRanks()
-	wipe(knownByName)
 	wipe(knownMaxRankByName)
 	wipe(knownRankByName)
 	wipe(knownMaxRankByLowerName)
@@ -290,7 +288,6 @@ local function RebuildKnownRanks()
 		end
 	end
 	for name, id in pairs(knownMaxRankByName) do
-		knownByName[name] = id
 		knownMaxRankByLowerName[string.lower(name)] = id
 	end
 	for name, ranks in pairs(knownRankByName) do
@@ -298,7 +295,7 @@ local function RebuildKnownRanks()
 	end
 	-- The spellbook can be empty for the first frames after login. Leave the
 	-- map unready so the next refresh builds it again.
-	if next(knownByName) == nil then
+	if next(knownMaxRankByName) == nil then
 		return
 	end
 	knownRanksReady = true
@@ -359,7 +356,7 @@ local function CurrentRankSpellID(spellID)
 		return nil
 	end
 
-	local fromBook = accept(knownByName[name])
+	local fromBook = accept(knownMaxRankByName[name])
 	if fromBook then
 		return fromBook
 	end
@@ -431,10 +428,9 @@ local function ReadCostEntry(entry)
 		amount = minCost
 	end
 	if not amount then
-		return nil, nil, nil, secretAmount or nil
+		return nil, nil, secretAmount or nil
 	end
 
-	local costPercent = ReadableNumber(entry.costPercent) or 0
 	local costPerSec = ReadableNumber(entry.costPerSec) or 0
 	-- A per-second cost has no single cast total. A percent cost still carries
 	-- the client's resolved flat amount, so it is a normal cost here.
@@ -442,7 +438,7 @@ local function ReadCostEntry(entry)
 		return nil
 	end
 
-	return amount, powerType, costPercent ~= 0
+	return amount, powerType
 end
 
 --- Best tracked cost in a SpellPowerCostInfo list.
@@ -452,30 +448,28 @@ local function BestCostEntry(costs)
 	end
 	-- Prefer an entry whose required aura is currently met; otherwise still
 	-- use a flat cost so stance abilities (Shield Block, Disarm) show.
-	local fallbackAmount, fallbackType, fallbackPercent, anySecret
+	local fallbackAmount, fallbackType, anySecret
 	for i = 1, #costs do
-		local amount, powerType, isPercent, secretAmount = ReadCostEntry(costs[i])
+		local amount, powerType, secretAmount = ReadCostEntry(costs[i])
 		if secretAmount then
 			anySecret = true
 		end
 		if amount then
 			local entry = costs[i]
 			local requiredAuraID = ReadableNumber(entry.requiredAuraID)
-			if requiredAuraID and requiredAuraID > 0 and entry.hasRequiredAura == false then
+			local hasAura = entry.hasRequiredAura
+			if requiredAuraID and requiredAuraID > 0 and not SecretBlocked(hasAura) and hasAura == false then
 				fallbackAmount = fallbackAmount or amount
 				fallbackType = fallbackType or powerType
-				if fallbackPercent == nil then
-					fallbackPercent = isPercent
-				end
 			else
-				return amount, powerType, isPercent
+				return amount, powerType
 			end
 		end
 	end
 	if fallbackAmount then
-		return fallbackAmount, fallbackType, fallbackPercent
+		return fallbackAmount, fallbackType
 	end
-	return nil, nil, nil, anySecret or nil
+	return nil, nil, anySecret or nil
 end
 
 -- Spells whose cost read was blocked by a combat secret, by spell id. A
@@ -494,13 +488,13 @@ local function DirectSpellCost(spellID)
 	if not ok then
 		return nil
 	end
-	local amount, powerType, isPercent, secretAmount = BestCostEntry(costs)
+	local amount, powerType, secretAmount = BestCostEntry(costs)
 	if amount then
 		secretCostSpells[spellID] = nil
 	elseif secretAmount then
 		secretCostSpells[spellID] = true
 	end
-	return amount, powerType, isPercent
+	return amount, powerType
 end
 
 local function TooltipForSpell(spellID)
@@ -526,7 +520,8 @@ local function TooltipForSpell(spellID)
 end
 
 --- The cost on the spell's own tooltip. This is the rank's cost even when
---- GetSpellPowerCost returns nothing for an older rank.
+--- GetSpellPowerCost returns nothing for an older rank. Without a cost, the
+--- third value is true when every line could be read, so the answer is final.
 local function TooltipSpellCost(spellID)
 	if not ns.MatchCostText then
 		return nil
@@ -545,27 +540,29 @@ local function TooltipSpellCost(spellID)
 	if count > 10 then
 		count = 10
 	end
+	local allRead = count > 0
 	for i = 1, count do
 		local line = lines[i]
-		if CanIndex(line) then
-			local text = ReadableString(line.leftText)
-			if text then
-				local amount, powerType = ns.MatchCostText(text)
-				if powerType then
-					-- A percent-of-base line has no flat amount. Stop here so
-					-- a later description line is not read as the cost.
-					if amount and amount > 0 then
-						return amount, powerType
-					end
-					return nil
+		local text = CanIndex(line) and ReadableString(line.leftText)
+		if text then
+			local amount, powerType = ns.MatchCostText(text)
+			if powerType then
+				-- A percent-of-base or per-second line has no flat amount.
+				-- Stop here so a later description line is not read as the cost.
+				if amount and amount > 0 then
+					return amount, powerType
 				end
+				return nil, nil, true
 			end
+		else
+			allRead = false
 		end
 	end
-	return nil
+	return nil, nil, allRead
 end
 
---- Tooltip cost, cached until the spellbook or a setting changes.
+--- Tooltip cost, cached until the spellbook or a setting changes. False marks
+--- a spell whose tooltip has no cost.
 local function RankCost(spellID)
 	if not ns.MatchCostText then
 		return nil
@@ -573,13 +570,16 @@ local function RankCost(spellID)
 	local cached = rankCostCache[spellID]
 	if cached then
 		return cached[1], cached[2]
+	elseif cached == false then
+		return nil
 	end
-	local amount, powerType = TooltipSpellCost(spellID)
+	local amount, powerType, noCost = TooltipSpellCost(spellID)
 	if amount then
 		rankCostCache[spellID] = { amount, powerType }
-		return amount, powerType
+	elseif noCost then
+		rankCostCache[spellID] = false
 	end
-	return nil
+	return amount, powerType
 end
 
 --- A spell's exact rank cost for the mouse probe and diagnostics.
@@ -602,7 +602,7 @@ local function SpellbookCastID(spellID)
 	if type(name) ~= "string" or name == "" or SecretBlocked(name) then
 		return nil
 	end
-	local known = ReadableNumber(knownByName[name])
+	local known = ReadableNumber(knownMaxRankByName[name])
 	if not known or known <= 0 or known == spellID or not SameRankFamily(spellID, known) then
 		return nil
 	end
@@ -630,7 +630,7 @@ function ns.GetSpellResourceCost(spellID, exact)
 	if not exact then
 		local current = CurrentRankSpellID(spellID)
 		if current then
-			return DirectSpellCost(current) or RankCost(current)
+			return ns.GetSpellResourceCost(current, true)
 		end
 		local amount, powerType = DirectSpellCost(spellID)
 		if amount then
@@ -642,7 +642,7 @@ function ns.GetSpellResourceCost(spellID, exact)
 		end
 		local book = SpellbookCastID(spellID)
 		if book then
-			return DirectSpellCost(book) or RankCost(book)
+			return ns.GetSpellResourceCost(book, true)
 		end
 		return nil
 	end
@@ -650,20 +650,6 @@ function ns.GetSpellResourceCost(spellID, exact)
 	-- Keep the client's effective cost first. It is what worked before and
 	-- includes temporary discounts. The tooltip is only the fallback for
 	-- ranks the client has no power-cost data for.
-	local amount, powerType = DirectSpellCost(spellID)
-	if amount then
-		return amount, powerType
-	end
-	return RankCost(spellID)
-end
-
---- Absolute cost of this spell id for a tooltip. Percent-of-base costs are
---- included once the client has resolved them.
-function ns.ResolvedSpellCost(spellID)
-	spellID = ReadableNumber(spellID)
-	if not spellID or spellID <= 0 then
-		return nil
-	end
 	local amount, powerType = DirectSpellCost(spellID)
 	if amount then
 		return amount, powerType
@@ -697,8 +683,9 @@ local function ActionTooltipCost(action)
 	end
 	if not actionScanner then
 		actionScanner = CreateFrame("GameTooltip", "ResourceCostOverlayActionScanner", nil, "GameTooltipTemplate")
-		actionScanner:SetOwner(WorldFrame, "ANCHOR_NONE")
 	end
+	-- Hiding a tooltip clears its owner, so set it before every read.
+	actionScanner:SetOwner(WorldFrame, "ANCHOR_NONE")
 	local ok = pcall(actionScanner.SetAction, actionScanner, action)
 	if not ok then
 		actionScanner:Hide()
@@ -1003,7 +990,7 @@ function ns.ResolveCdmSpellID(child)
 	return picked
 end
 
-local function ReadMacroBody(identifier)
+local function MacroBody(identifier)
 	if GetMacroBody then
 		local ok, body = pcall(GetMacroBody, identifier)
 		if ok then
@@ -1023,10 +1010,6 @@ local function ReadMacroBody(identifier)
 		end
 	end
 	return nil
-end
-
-local function MacroBody(macroIndex)
-	return ReadMacroBody(macroIndex)
 end
 
 local function MacroSpell(identifier)
@@ -1421,7 +1404,7 @@ function ns.RefreshAll()
 					local spellID = ns.ResolveActionSpellID(button)
 					if spellID then
 						ns.UpdateButtonOverlay(button, spellID, true)
-					elseif action then
+					elseif actionType then
 						-- Last resort: the action's own tooltip. It follows
 						-- #showtooltip, so it may show the trained rank for a
 						-- macro that casts a lower rank.

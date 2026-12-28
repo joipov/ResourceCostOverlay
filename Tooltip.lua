@@ -121,6 +121,10 @@ local function MatchCost(text)
 		for p = 1, #res.patterns do
 			local num = text:match(res.patterns[p])
 			if num then
+				-- A per-second cost has no single cast total.
+				if text:find("per sec", 1, true) then
+					return res, nil
+				end
 				return res, tonumber((num:gsub(",", "")))
 			end
 		end
@@ -545,13 +549,6 @@ local function Cached(key, build)
 	return value
 end
 
-local function SuffixOrNil(value)
-	if value == false or value == nil then
-		return nil
-	end
-	return value
-end
-
 local function SpellIDFromTooltip(tooltip)
 	if not tooltip.GetSpell then
 		return nil
@@ -615,8 +612,8 @@ local function Process(tooltip, spellID)
 		resource = resource and resource.key or nil,
 	}
 
-	if resource and (not cost or cost <= 0) and ns.ResolvedSpellCost then
-		local amount, powerType = ns.ResolvedSpellCost(spellID)
+	if resource and (not cost or cost <= 0) and ns.GetSpellResourceCost then
+		local amount, powerType = ns.GetSpellResourceCost(spellID, true)
 		if amount and amount > 0 and (powerType == nil or powerType == resource.power) then
 			cost = amount
 			ns.lastSpellTooltip.cost = cost
@@ -687,20 +684,18 @@ local function Process(tooltip, spellID)
 			end
 		end
 		return {
-			ratio = ratio or false,
-			rate = rate or false,
-			ratioNotes = ratioNotes or false,
-			rateNotes = rateNotes or false,
-			coefficients = coefficients or false,
+			ratio = ratio,
+			rate = rate,
+			ratioNotes = ratioNotes,
+			rateNotes = rateNotes,
+			coefficients = coefficients,
 		}
 	end)
 
-	local ratio = SuffixOrNil(suffixes.ratio)
-	local rate = SuffixOrNil(suffixes.rate)
-	local coefficients = SuffixOrNil(suffixes.coefficients)
+	local ratio, rate, coefficients = suffixes.ratio, suffixes.rate, suffixes.coefficients
 	local notes = {}
-	AppendNotes(notes, SuffixOrNil(suffixes.ratioNotes))
-	AppendNotes(notes, SuffixOrNil(suffixes.rateNotes))
+	AppendNotes(notes, suffixes.ratioNotes)
+	AppendNotes(notes, suffixes.rateNotes)
 	if coefficients then
 		ns.lastSpellTooltip.coefficients = coefficients
 		if showCoefficients then
@@ -735,20 +730,14 @@ local function Process(tooltip, spellID)
 			changed = true
 		end
 	end
-	if db.showNotes and #notes > 0 and keyLine then
+	if db.showNotes and #notes > 0 and (keyLine or showCoefficients) then
 		if Shown("showNotes", tooltip) then
 			for i = 1, #notes do
 				tooltip:AddLine(notes[i], 0.8, 0.8, 0.8, true)
 			end
-		else
+			changed = true
+		elseif keyLine then
 			keyLine:SetText(keyLine:GetText() .. " |cff808080(Shift)|r")
-		end
-		changed = true
-	elseif db.showNotes and #notes > 0 and showCoefficients then
-		if Shown("showNotes", tooltip) then
-			for i = 1, #notes do
-				tooltip:AddLine(notes[i], 0.8, 0.8, 0.8, true)
-			end
 			changed = true
 		end
 	end

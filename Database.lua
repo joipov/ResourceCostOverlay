@@ -169,8 +169,7 @@ local function MigrateDB(db)
 end
 
 function ns.LoadDB(saved)
-	ns.firstRun = type(saved) ~= "table"
-	local db = ns.firstRun and {} or saved
+	local db = type(saved) == "table" and saved or {}
 	MigrateDB(db)
 	CopyDefaults(db)
 	Validate(db)

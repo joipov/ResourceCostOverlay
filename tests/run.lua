@@ -2,7 +2,7 @@
 --   luajit tests/run.lua
 --   lua5.1 tests/run.lua
 -- Core.lua is run against stand-in frames. Targets.lua, Options.lua,
--- MinimapButton.lua, and Tooltip.lua are not loaded. Database.lua,
+-- and MinimapButton.lua are not loaded. Database.lua,
 -- SpellText.lua, Efficiency.lua, and Coefficients.lua are plain Lua.
 
 local root = (arg and arg[0] or "tests/run.lua"):match("^(.*)[/\\]tests[/\\]") or "."
@@ -405,6 +405,38 @@ test("profile import rejects another addon", function()
 	eq(ns.ImportProfile("!JPV:GearStats!{offsetX=8}"), nil, "other")
 end)
 
+test("profile import reads data and never runs code", function()
+	ns.db = ns.LoadDB(nil)
+	local head = "!JPV:ResourceCostOverlay!"
+	for _, payload in ipairs({
+		"{[\"x\"]=(function() return 1 end)()}",
+		"{[\"x\"]=(\"y\"):rep(9)}",
+		"{[\"x\"]=1}, 2",
+		"{[\"x\"]=1",
+		"{[\"x\"]=\"open}",
+		"{[\"x\"]=nan}",
+		"",
+	}) do
+		eq(ns.ImportProfile(head .. payload), nil, payload)
+	end
+
+	local text = "quote \" slash \\ line\nreturn\r zero\0" .. "1 {[]=,}"
+	local before, seen = ns.LoadDB, nil
+	ns.LoadDB = function(data)
+		seen = data
+		return data
+	end
+	ns.db = { text = text, small = -0.00001, [3] = { on = true, off = false, empty = {} } }
+	local ok = ns.ImportProfile(ns.ExportProfile())
+	ns.LoadDB = before
+	eq(ok, true, "import")
+	eq(seen.text, text, "text")
+	eq(seen.small, -0.00001, "small")
+	eq(seen[3].on, true, "on")
+	eq(seen[3].off, false, "off")
+	eq(next(seen[3].empty), nil, "empty")
+end)
+
 -- A stand-in for any client frame, texture, or font string. It counts calls,
 -- and keeps scripts, alpha, shown state, and text.
 local function MockFrame()
@@ -509,6 +541,39 @@ test("a refresh only touches labels that changed", function()
 	core.db.enabled = true
 	core.ApplySettings()
 	eq(driver.events.UNIT_AURA, true, "checkbox on restores events")
+end)
+
+test("an icon with an older rank shows the trained rank's cost", function()
+	local scans = 0
+	_G.C_TooltipInfo = { GetSpellByID = function()
+		scans = scans + 1
+		return { lines = { { leftText = "Free Spell" }, { leftText = "Instant" } } }
+	end }
+	_G.Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } }
+	_G.C_Spell = {
+		GetSpellName = function(id) return (id == 11 or id == 22) and "Renew" or "Free Spell" end,
+		GetSpellSubtext = function(id) return id == 11 and "Rank 1" or id == 22 and "Rank 2" or nil end,
+		GetSpellPowerCost = function(id)
+			return { { type = 0, cost = id == 11 and 50 or id == 22 and 100 or 0 } }
+		end,
+	}
+	_G.C_SpellBook = {
+		GetNumSpellBookSkillLines = function() return 1 end,
+		GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = 1 } end,
+		GetSpellBookItemInfo = function() return { itemType = 1, spellID = 22, actionID = 22, name = "Renew", subName = "Rank 2" } end,
+	}
+	local core = setmetatable({}, { __index = ns })
+	core.db = ns.LoadDB(nil)
+	core.db.percentMana = false
+	assert(loadfile(root .. "/Tooltip.lua"))("ResourceCostOverlay", core)
+	assert(loadfile(root .. "/Core.lua"))("ResourceCostOverlay", core)
+	eq(core.ComputeDisplay(11, false), "100", "trained rank")
+	eq(core.ComputeDisplay(11, true), "50", "exact rank")
+
+	eq(core.ComputeDisplay(33, true), nil, "free")
+	eq(core.ComputeDisplay(33, true), nil, "still free")
+	eq(scans, 1, "a tooltip without a cost is read once")
+	eq(core.MatchCostText("30 Mana per sec"), nil, "a per-second cost is not a cast cost")
 end)
 
 if failed > 0 then
