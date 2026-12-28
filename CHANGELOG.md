@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.7
+
+Maintenance release. Nothing changes in play.
+
+### Changed
+
+- The release build uses the current GitHub checkout action.
+
 ## 1.5.6
 
 Cost text is only redrawn when it changes.
